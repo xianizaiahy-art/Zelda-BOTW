@@ -2320,13 +2320,33 @@ jobs:
             echo "DM_PSO_PREBUILD=1"
             echo "DM_OPMODE=0"
             echo "DM_PRESENT_SNAP=1"
-            echo "DM_RENDER_SCALE=$RSCALE"
             echo "DM_FPS_TARGET=$FPS"
             echo "DM_FRAMEGEN=$FRAMEGEN"
             if [ "$GUEST_FILE" != "auto" ]; then echo "DM_GUEST_FILE=$GUEST_FILE"; fi
             if [ "$SHOW_FPS" = "true" ]; then echo "DM_SHOW_FPS=1"; fi
             if [ "${BOOST_ON:-0}" = "1" ] && [ -f "$RUNNER_TEMP/boost.env" ]; then cat "$RUNNER_TEMP/boost.env"; fi
           } > "$ENV_FILE"
+          # Render scale is NOT written to the env file: a value there is locked in the launcher.
+          # Instead it becomes the starting value of the launcher's own Render scale row, so you can change it on the phone.
+          TSV="$GITHUB_WORKSPACE/nxnative/dm/games/settings.tsv"
+          if [ -f "$TSV" ] && grep -q "^DM_RENDER_SCALE	range" "$TSV"; then
+            python3 -I - "$TSV" "$RSCALE" <<'PY'
+          import sys
+          p, v = sys.argv[1], sys.argv[2]
+          out = []
+          for ln in open(p, encoding="utf-8").read().split("\n"):
+              c = ln.split("\t")
+              if c[0] == "DM_RENDER_SCALE" and len(c) > 4:
+                  c[3] = v
+                  ln = "\t".join(c)
+              out.append(ln)
+          open(p, "w", encoding="utf-8").write("\n".join(out))
+          print("Launcher Render scale row starts at", v)
+          PY
+          else
+            echo "::warning::Could not find the Render scale row in settings.tsv. Writing it to the env file instead."
+            echo "DM_RENDER_SCALE=$RSCALE" >> "$ENV_FILE"
+          fi
           echo "These settings go into the IPA:"
           cat "$ENV_FILE"
           echo "FRAMEGEN_FINAL=$FRAMEGEN" >> "$GITHUB_ENV"
@@ -2439,7 +2459,7 @@ jobs:
             echo "| Frame generation | ${FRAMEGEN_FINAL:-0} |"
             echo "| Update added | ${{ inputs.use_update }} |"
             echo "| DLC added | ${{ inputs.use_dlc }} |"
-            echo "| Render scale | ${{ inputs.render_scale }} |"
+            echo "| Render scale (starting value, change it in the launcher) | ${{ inputs.render_scale }} |"
             echo "| Game files | ${{ inputs.romfs_mode }} |"
             echo "| Guest memory files | ${{ inputs.guest_file }} |"
             echo "| Zelda theme | ${{ inputs.zelda_theme }} |"
